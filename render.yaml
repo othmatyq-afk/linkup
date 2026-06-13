@@ -1,0 +1,25 @@
+# One-click deploy to Render (https://render.com).
+# In the Render dashboard: New + → Blueprint → pick this repo. It reads this file.
+#
+# This runs the WHOLE app (React UI + API + Socket.IO) as a single Node web
+# service: the build step compiles the React client into client/dist, and the
+# Node server serves it alongside the API on one port.
+services:
+  - type: web
+    name: linkup
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      # Keep sessions valid across restarts/deploys (otherwise a random secret
+      # is generated each boot and everyone is logged out).
+      - key: LINKUP_JWT_SECRET
+        generateValue: true
+      - key: NODE_VERSION
+        value: "22.5.0"
+
+# NOTE on data persistence: the free plan has an ephemeral filesystem, so the
+# SQLite database (data/linkup.db) and uploaded files reset whenever the service
+# restarts or redeploys. For durable storage, attach a Render Disk mounted at
+# ./data (paid plans), or migrate to Postgres + object storage.
