@@ -42,7 +42,7 @@ A tiny Android app for two cousins. Press one button on your phone and your cous
 The APK is built automatically by GitHub.
 
 1. On each phone open the download link (from the repo's **Releases** page, file `VibeLink.apk`):
-   `https://github.com/<owner>/<repo>/releases/latest/download/VibeLink.apk`
+   `https://github.com/othmatyq-afk/linkup/releases/download/latest/VibeLink.apk`
 2. Chrome asks to download the file. Tap **Download anyway**.
 3. Open the downloaded file. Android says "For your security, your phone is not allowed to install unknown apps from this source". Tap **Settings**, switch **Allow from this source** on, go back, tap **Install**.
 4. If Play Protect says "Unsafe app blocked", tap **More details** > **Install anyway**. It warns because the app is not from the Play Store. You built it yourselves.
@@ -57,7 +57,7 @@ Send him the same link (WhatsApp, Messenger, anything). Or download `VibeLink.ap
 
 ### Option A: GitHub builds it for you (no setup)
 
-Push this folder to a GitHub repository on branch `main`. The workflow in `.github/workflows/build.yml` builds the APK in about 4 minutes and publishes it as release `latest`. You can also run it by hand: repo > **Actions** > **Build VibeLink APK** > **Run workflow**.
+Push this folder to a GitHub repository on branch `vibelink-app`. The workflow in `.github/workflows/build.yml` builds the APK in about 4 minutes and publishes it as release `latest`. You can also run it by hand: repo > **Actions** > **Build VibeLink APK** > **Run workflow**.
 
 ### Option B: Android Studio
 

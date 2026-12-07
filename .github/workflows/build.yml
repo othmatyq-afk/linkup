@@ -2,7 +2,7 @@ name: Build VibeLink APK
 
 on:
   push:
-    branches: [main]
+    branches: [vibelink-app]
   workflow_dispatch:
 
 permissions:
@@ -34,7 +34,7 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk VibeLink.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest VibeLink.apk \
+          gh release create latest VibeLink.apk --target "$GITHUB_SHA" \
             --title "VibeLink - latest build" \
             --notes "Debug APK. Download VibeLink.apk on your phone and install it." \
             --latest
