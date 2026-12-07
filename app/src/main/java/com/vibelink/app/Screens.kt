@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -106,14 +107,17 @@ fun App() {
             .background(C.Bg)
     ) {
         val p = profile
+        if (p != null) AliveBackground(p.color(), p.other.color())
         if (p == null) {
             ProfileScreen { chosen ->
                 store.profile = chosen
+                C.setProfile(chosen)
                 profile = chosen
             }
         } else if (!paired) {
             PairScreen(p, onResetProfile = {
                 Actions.resetAll(ctx)
+                C.setProfile(null)
                 profile = null
             })
         } else {
@@ -127,6 +131,7 @@ fun App() {
                     onBack = { screen = Screen.MAIN },
                     onReset = {
                         Actions.resetAll(ctx)
+                        C.setProfile(null)
                         profile = null
                     }
                 )
@@ -143,45 +148,39 @@ fun ProfileScreen(onPick: (Profile) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
-        verticalArrangement = Arrangement.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Spacer(Modifier.height(24.dp))
         Text("VibeLink", color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("Who is holding this phone?", color = C.Muted, fontSize = 16.sp)
+        Text("Which phone is this?", color = C.Muted, fontSize = 16.sp)
         Spacer(Modifier.height(28.dp))
-        Profile.entries.forEach { p ->
-            val shape = RoundedCornerShape(24.dp)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(C.Card)
-                    .border(1.dp, C.Stroke, shape)
-                    .clickable { onPick(p) }
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Profile.entries.forEach { p ->
+                Column(
                     Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(C.Surface),
-                    contentAlignment = Alignment.Center
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable { onPick(p) }
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(Icons.Default.Phone, contentDescription = null, tint = C.Purple)
-                }
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(p.displayName, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text(p.model, color = C.Muted, fontSize = 14.sp)
+                    PhoneBody(
+                        p, false,
+                        Modifier
+                            .height(230.dp)
+                            .aspectRatio(0.5f)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text("I am ${p.displayName}", color = p.color(), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(24.dp))
         Text(
-            "Pick once. Mehdi uses the Galaxy A16, Othmane uses the Galaxy A06.",
+            "Tap your phone. You only pick once.",
             color = C.Muted,
             fontSize = 13.sp
         )
@@ -281,7 +280,7 @@ fun PairScreen(me: Profile, onResetProfile: () -> Unit) {
                 )
                 Spacer(Modifier.height(24.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = C.Purple, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(12.dp))
                     Text("Waiting for ${other.displayName}...", color = C.Muted, fontSize = 14.sp)
                 }
@@ -308,7 +307,7 @@ fun PairScreen(me: Profile, onResetProfile: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             when (st) {
                 is PairState.Joining -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = C.Purple, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(12.dp))
                     Text("Connecting...", color = C.Muted, fontSize = 14.sp)
                 }
@@ -363,7 +362,7 @@ fun CodeField(code: String, onChange: (String) -> Unit) {
                             .height(60.dp)
                             .clip(shape)
                             .background(C.Card)
-                            .border(1.dp, if (active) C.Purple else C.Stroke, shape)
+                            .border(1.dp, if (active) C.Accent else C.Stroke, shape)
                             .clickable {
                                 try {
                                     focus.requestFocus()
@@ -397,12 +396,16 @@ fun MainScreen(me: Profile, onSettings: () -> Unit, onHistory: () -> Unit) {
     val history by Bus.history.collectAsState()
     val seen by Bus.cousinSeen.collectAsState()
     var pattern by remember { mutableStateOf(store.lastPattern) }
-    var ui by remember { mutableStateOf(SendUi.IDLE) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var pulseKey by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var held by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
     val other = me.other
+
+    val meShaking = rememberShaking(Side.ME)
+    val cousinShaking = rememberShaking(Side.COUSIN)
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -419,28 +422,35 @@ fun MainScreen(me: Profile, onSettings: () -> Unit, onHistory: () -> Unit) {
         }
     }
 
-    fun doSend() {
-        if (ui == SendUi.SENDING) return
-        if (store.haptics) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-        ui = SendUi.SENDING
-        message = null
-        scope.launch {
-            val started = System.currentTimeMillis()
-            val res = withContext(Dispatchers.IO) { Sender.send(pattern, store.durationMs) }
-            val wait = 700 - (System.currentTimeMillis() - started)
-            if (wait > 0) delay(wait)
-            if (res.ok) {
-                ui = SendUi.SUCCESS
-                message = "Vibration sent to ${other.displayName}"
-                if (store.haptics && Build.VERSION.SDK_INT >= 30) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    // Hold-to-buzz: tell the cousin phone "on" now, refresh every 8 s, "off" on release.
+    LaunchedEffect(held) {
+        if (held) {
+            val t0 = System.currentTimeMillis()
+            Bus.holdCousin.value = true
+            Sender.hold(true)
+            try {
+                while (true) {
+                    delay(8000)
+                    Sender.hold(true)
                 }
-            } else {
-                ui = SendUi.ERROR
-                message = res.error
+            } finally {
+                Bus.holdCousin.value = false
+                Sender.hold(false)
+                Sender.logHold(System.currentTimeMillis() - t0)
             }
-            delay(2200)
-            ui = SendUi.IDLE
+        }
+    }
+
+    fun doSend() {
+        if (store.haptics) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        pulseKey++
+        error = null
+        val p = pattern
+        val d = store.durationMs
+        Bus.fx.value = VibeFx(Side.COUSIN, Patterns.timings(p, d))
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { Sender.send(p, d) }
+            if (!res.ok) error = res.error
         }
     }
 
@@ -453,20 +463,30 @@ fun MainScreen(me: Profile, onSettings: () -> Unit, onHistory: () -> Unit) {
     val cousinStatus: Pair<String, Color> =
         if (cousinReachable) "Connected" to C.Green else "Paired" to C.Muted
     val lastSent = history.firstOrNull { it.outgoing }
+    val linkColor: Color? = when {
+        held -> other.color()
+        meShaking && Bus.holdMe.value -> other.color()
+        else -> null
+    }
 
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("VibeLink", color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("VibeLink", color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Tap to send a vibration to your cousin's phone.",
-                    color = C.Muted,
-                    fontSize = 14.sp
+                    when (conn) {
+                        ConnState.CONNECTED -> "Live. Tap to buzz ${other.displayName}."
+                        ConnState.CONNECTING -> "Connecting..."
+                        ConnState.OFF -> "Offline - tap here to reconnect"
+                    },
+                    color = if (conn == ConnState.OFF) C.Red else C.Muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.clickable(enabled = conn == ConnState.OFF) { Actions.startService(ctx) }
                 )
             }
             IconTap(onClick = onHistory) {
@@ -477,73 +497,42 @@ fun MainScreen(me: Profile, onSettings: () -> Unit, onHistory: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(14.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            DeviceCard("You", me.displayName, me.model, myStatus.first, myStatus.second, Modifier.weight(1f))
-            Box(Modifier.padding(horizontal = 6.dp)) { LinkGlyph(active = conn == ConnState.CONNECTED) }
-            DeviceCard(
-                "Your Cousin", other.displayName, other.model,
-                cousinStatus.first, cousinStatus.second, Modifier.weight(1f)
-            )
+            PhoneView(me, "You", myStatus.first, myStatus.second, meShaking, Modifier.weight(1f))
+            LinkPulse(holdColor = linkColor)
+            PhoneView(other, "Your cousin", cousinStatus.first, cousinStatus.second, cousinShaking, Modifier.weight(1f))
         }
 
-        Spacer(Modifier.height(18.dp))
-
-        // connection status pill
-        Row(
-            Modifier
-                .align(Alignment.CenterHorizontally)
-                .clip(RoundedCornerShape(50))
-                .background(C.Card)
-                .border(1.dp, C.Stroke, RoundedCornerShape(50))
-                .clickable(enabled = conn == ConnState.OFF) { Actions.startService(ctx) }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(myStatus.second)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                when (conn) {
-                    ConnState.CONNECTED -> "Connected"
-                    ConnState.CONNECTING -> "Connecting"
-                    ConnState.OFF -> "Disconnected - tap to reconnect"
-                },
-                color = C.Text,
-                fontSize = 13.sp
-            )
-        }
-
-        Spacer(Modifier.height(30.dp))
-        Text("Pattern", color = C.Muted, fontSize = 12.sp, letterSpacing = 1.sp)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(20.dp))
         PatternChips(pattern) {
             pattern = it
             store.lastPattern = it
         }
 
-        Spacer(Modifier.height(22.dp))
-        SendButton(ui) { doSend() }
+        Spacer(Modifier.height(14.dp))
+        SendButton(other.color(), pulseKey) { doSend() }
+        HoldButton(other.color(), held) { down ->
+            if (down && store.haptics) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            held = down
+        }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            message
-                ?: if (lastSent == null) "No vibration sent yet"
-                else "Last vibration sent: ${fmtTime(lastSent.time)} - ${Patterns.label(lastSent.pattern)}" +
+            error
+                ?: if (lastSent == null) "Tap = pattern. Hold = buzz until you let go."
+                else "Last sent: ${fmtTime(lastSent.time)} - ${Patterns.label(lastSent.pattern)}" +
                     if (lastSent.delivered) " - delivered" else "",
-            color = if (ui == SendUi.ERROR) C.Red else C.Muted,
+            color = if (error != null) C.Red else C.Muted,
             fontSize = 13.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
         OutlineButton("Disconnect", color = C.Red) { confirmDisconnect = true }
+        Spacer(Modifier.height(8.dp))
     }
 
     if (confirmDisconnect) {
@@ -623,8 +612,8 @@ fun SettingsScreen(onBack: () -> Unit, onReset: () -> Unit) {
                     valueRange = 100f..2000f,
                     steps = 37,
                     colors = SliderDefaults.colors(
-                        thumbColor = C.Purple,
-                        activeTrackColor = C.Purple,
+                        thumbColor = C.Accent,
+                        activeTrackColor = C.Accent,
                         inactiveTrackColor = C.Stroke
                     )
                 )
@@ -775,7 +764,7 @@ fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Bool
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = C.Purple,
+                checkedTrackColor = C.Accent,
                 uncheckedThumbColor = C.Muted,
                 uncheckedTrackColor = C.Surface,
                 uncheckedBorderColor = C.Stroke
@@ -854,7 +843,7 @@ fun HistoryRow(h: HistoryItem) {
         ) {
             Text(
                 if (h.outgoing) "↑" else "↓",
-                color = if (h.outgoing) C.Purple else C.Green,
+                color = if (h.outgoing) C.Accent else C.Green,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )

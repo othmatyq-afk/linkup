@@ -6,17 +6,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import org.json.JSONObject
 
 /**
  * Foreground service. Keeps one SSE connection open to the private room topic and
- * vibrates the phone when the cousin's message arrives.
+ * vibrates the phone when the cousin's message arrives. No cooldown: every message buzzes.
  */
 class LinkService : Service() {
     private var client: SseClient? = null
     private var clientSecret: String? = null
-    private var lastVibeAt = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private val holdTimeout = Runnable { stopHold() }
+    @Volatile private var holdStartedAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,6 +65,7 @@ class LinkService : Service() {
 
         when (j.optString("t")) {
             "vibe" -> onVibe(j, me, from)
+            "hold" -> onHold(j, from)
             "ack" -> {
                 Graph.store.markDelivered(j.optString("id"))
                 Bus.refresh()
@@ -75,16 +80,14 @@ class LinkService : Service() {
     private fun onVibe(j: JSONObject, me: Profile, from: Profile) {
         val store = Graph.store
         if (!store.receiveEnabled) return
-        val now = System.currentTimeMillis()
-        if (now - lastVibeAt < 1500) return // anti-spam
-        lastVibeAt = now
 
         val id = j.optString("id")
         val pattern = j.optString("p", "buzz").let { if (it in Patterns.all) it else "buzz" }
         val duration = j.optInt("d", 500).coerceIn(100, 2000)
 
         Vibes.play(applicationContext, pattern, duration)
-        store.addHistory(HistoryItem(id, false, pattern, duration, now, true))
+        Bus.fx.value = VibeFx(Side.ME, Patterns.timings(pattern, duration))
+        store.addHistory(HistoryItem(id, false, pattern, duration, System.currentTimeMillis(), true))
         Bus.refresh()
         if (store.showNotification) {
             Notifs.incoming(applicationContext, from.displayName, Patterns.label(pattern))
@@ -97,9 +100,43 @@ class LinkService : Service() {
         }.start()
     }
 
+    /** Hold-to-buzz: "on" starts a non-stop buzz, "off" stops it. Auto-stops if "on" stops arriving. */
+    private fun onHold(j: JSONObject, from: Profile) {
+        val store = Graph.store
+        if (!store.receiveEnabled) return
+        if (j.optBoolean("on", false)) {
+            if (!Bus.holdMe.value) {
+                holdStartedAt = System.currentTimeMillis()
+                if (store.showNotification) {
+                    Notifs.incoming(applicationContext, from.displayName, "Buzzing you")
+                }
+            }
+            Vibes.hold(applicationContext)
+            Bus.holdMe.value = true
+            handler.removeCallbacks(holdTimeout)
+            handler.postDelayed(holdTimeout, 12_500)
+        } else {
+            stopHold()
+        }
+    }
+
+    private fun stopHold() {
+        handler.removeCallbacks(holdTimeout)
+        if (Bus.holdMe.value) {
+            val ms = (System.currentTimeMillis() - holdStartedAt).coerceIn(0L, 600_000L).toInt()
+            Graph.store.addHistory(
+                HistoryItem("h" + System.currentTimeMillis(), false, "hold", ms, System.currentTimeMillis(), true)
+            )
+            Bus.refresh()
+        }
+        Vibes.stop(applicationContext)
+        Bus.holdMe.value = false
+    }
+
     override fun onDestroy() {
         client?.stop()
         client = null
+        stopHold()
         Bus.conn.value = ConnState.OFF
         super.onDestroy()
     }

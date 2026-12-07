@@ -182,6 +182,31 @@ object PairSession {
 object Sender {
     data class Result(val ok: Boolean, val error: String? = null)
 
+    // Single thread so "hold on" and "hold off" reach the server in the order they were pressed.
+    private val holdExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    fun hold(on: Boolean) {
+        val store = Graph.store
+        val me = store.profile ?: return
+        val secret = store.secret ?: return
+        val body = JSONObject()
+            .put("t", "hold")
+            .put("from", me.id)
+            .put("on", on)
+            .put("id", UUID.randomUUID().toString().replace("-", "").take(8))
+            .toString()
+        holdExec.execute { Ntfy.publishQuiet(Pairing.roomTopic(secret), body) }
+    }
+
+    fun logHold(durationMs: Long) {
+        if (durationMs < 150) return
+        val ms = durationMs.coerceAtMost(600_000L).toInt()
+        Graph.store.addHistory(
+            HistoryItem("h" + System.currentTimeMillis(), true, "hold", ms, System.currentTimeMillis(), false)
+        )
+        Bus.refresh()
+    }
+
     /** Blocking – call from a background thread. */
     fun send(pattern: String, durationMs: Int): Result {
         val store = Graph.store

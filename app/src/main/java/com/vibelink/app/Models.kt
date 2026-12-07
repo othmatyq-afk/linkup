@@ -2,6 +2,7 @@ package com.vibelink.app
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
 /** The two fixed people. Picked once on first launch. */
 enum class Profile(val id: String, val displayName: String, val model: String) {
@@ -26,6 +27,19 @@ data class HistoryItem(
 
 enum class ConnState { OFF, CONNECTING, CONNECTED }
 
+/** Which phone picture on the main screen shakes. ME = this phone, COUSIN = the other one. */
+enum class Side { ME, COUSIN }
+
+/** One vibration animation event (pattern timings = Android waveform: delay, on, off, on...). */
+class VibeFx(val side: Side, val timings: LongArray) {
+    val nonce: Long = counter.incrementAndGet()
+    val at: Long = System.currentTimeMillis()
+
+    companion object {
+        private val counter = AtomicLong()
+    }
+}
+
 sealed class PairState {
     object Idle : PairState()
     data class Hosting(val code: String, val expiresAt: Long) : PairState()
@@ -40,6 +54,9 @@ object Bus {
     val pair = MutableStateFlow<PairState>(PairState.Idle)
     val history = MutableStateFlow<List<HistoryItem>>(emptyList())
     val cousinSeen = MutableStateFlow(0L)
+    val fx = MutableStateFlow<VibeFx?>(null)
+    val holdMe = MutableStateFlow(false)
+    val holdCousin = MutableStateFlow(false)
 
     fun refresh() {
         history.value = Graph.store.history()
@@ -55,5 +72,6 @@ object Graph {
         store = Store(app)
         Bus.paired.value = store.secret != null
         Bus.history.value = store.history()
+        C.setProfile(store.profile)
     }
 }

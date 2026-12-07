@@ -16,6 +16,7 @@ object Patterns {
         "triple" -> "Triple"
         "heartbeat" -> "Heartbeat"
         "sos" -> "SOS"
+        "hold" -> "Hold buzz"
         else -> id
     }
 
@@ -71,5 +72,26 @@ object Vibes {
             .build()
         v.cancel()
         v.vibrate(effect, attrs)
+    }
+
+    /** Non-stop buzz (hold-to-buzz). Self-stops after 12 s if the sender goes silent. */
+    @Suppress("DEPRECATION")
+    fun hold(ctx: Context) {
+        val v = vibrator(ctx) ?: return
+        if (!v.hasVibrator()) return
+        val effect = VibrationEffect.createOneShot(12_000, VibrationEffect.DEFAULT_AMPLITUDE)
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        v.cancel()
+        v.vibrate(effect, attrs)
+    }
+
+    fun stop(ctx: Context) {
+        try {
+            vibrator(ctx)?.cancel()
+        } catch (e: Exception) {
+        }
     }
 }
