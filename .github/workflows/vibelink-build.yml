@@ -1,0 +1,40 @@
+name: Build VibeLink APK
+
+on:
+  push:
+    branches: [vibelink-app]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Keep APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeLink-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish download link (GitHub Release "latest")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk VibeLink.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest VibeLink.apk --target "$GITHUB_SHA" \
+            --title "VibeLink - latest build" \
+            --notes "Debug APK. Download VibeLink.apk on your phone and install it." \
+            --latest
